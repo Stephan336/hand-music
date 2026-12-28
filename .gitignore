@@ -1,0 +1,4 @@
+# Local backups made while building
+versions/
+node_modules/
+*.log

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hand Music</title>
+<link rel="icon" href="data:,">
+<style>
+:root { --ink:#17211f; --paper:#f3efe2; --chord:#ffc83d; --lead:#ff7d5c; --line:#ffffff2e; color-scheme:dark; }
+* { box-sizing:border-box; }
+html,body { height:100%; margin:0; }
+body { display:flex; flex-direction:column; background:var(--ink); color:var(--paper); font:16px/1.45 Bahnschrift,"DIN Alternate","Segoe UI",sans-serif; }
+#stage { position:relative; flex:1; min-height:0; overflow:hidden; }
+video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); filter:grayscale(.7) brightness(.48) contrast(1.15); }
+canvas { position:absolute; inset:0; width:100%; height:100%; }
+#panel { position:absolute; top:12px; right:12px; width:min(270px,calc(50% - 60px)); padding:12px 14px; background:#17211fe0; border:1px solid var(--line); border-radius:8px; pointer-events:none; }
+#now { font-size:20px; font-weight:700; margin:0 0 4px; white-space:pre-wrap; }
+#panel canvas { position:static; display:block; width:100%; height:96px; }
+#panel pre { margin:6px 0 0; font:13px/1.55 Consolas,"Cascadia Mono",monospace; white-space:pre-wrap; }
+#panel [data-row] { display:block; padding:0 6px; border-radius:3px; opacity:.65; }
+#panel .lit { opacity:1; background:#ffffff1c; }
+#panel .c.lit { background:#ffc83d2e; } #panel .l.lit { background:#ff7d5c33; }
+@media (max-height:680px) { #panel canvas { display:none; } }
+#intro { position:absolute; inset:0; overflow:auto; display:grid; place-items:center; padding:24px; background:var(--ink); }
+#intro > div { max-width:680px; width:100%; }
+h1 { font-size:clamp(40px,8vw,76px); line-height:.95; margin:0 0 20px; font-weight:700; letter-spacing:-.02em; }
+dl { display:grid; grid-template-columns:auto 1fr; gap:10px 20px; margin:0 0 28px; }
+dt { font-weight:700; } dd { margin:0; opacity:.85; }
+.c { color:var(--chord); } .l { color:var(--lead); }
+button,select { font:inherit; color:inherit; background:#ffffff14; border:1px solid var(--line); border-radius:6px; padding:8px 14px; min-height:40px; cursor:pointer; }
+select option { background:var(--ink); }
+button:hover { background:#ffffff26; }
+button[aria-pressed=true] { background:var(--paper); color:var(--ink); }
+:focus-visible { outline:3px solid var(--chord); outline-offset:2px; }
+.choices { display:flex; flex-wrap:wrap; gap:12px; }
+#learn { font-size:20px; padding:12px 26px; }
+#tutorial { position:absolute; left:12px; top:12px; width:min(470px,calc(50% - 24px)); display:flex; gap:14px; padding:14px; background:#17211ff2; border:1px solid var(--line); border-radius:10px; }
+#tutorial canvas { position:static; flex:none; width:120px; height:130px; }
+#tutorial > div { flex:1; min-width:0; }
+#tutorial p { margin:0 0 10px; } #tutorial h2 { margin:0 0 2px; font-size:22px; line-height:1.2; }
+#tutorial [data-t=count] { margin:0; font-size:14px; opacity:.75; }
+#tutorial [data-t=text] { min-height:2.9em; }
+#tutorial [data-t=meter] { height:8px; margin-bottom:12px; border-radius:4px; background:#ffffff1f; overflow:hidden; }
+#tutorial [data-t=fill] { display:block; height:100%; width:0; background:var(--chord); }
+#tutorial.done { border-color:#6ff0c4; } #tutorial.done [data-t=fill] { background:#6ff0c4; }
+#tutorial button { padding:5px 12px; min-height:36px; font-size:15px; }
+#focus { position:absolute; top:0; bottom:0; width:50%; pointer-events:none; }
+#focus.left { left:0; box-shadow:inset 0 0 0 3px var(--chord); } #focus.right { right:0; box-shadow:inset 0 0 0 3px var(--lead); }
+#start { background:var(--chord); color:var(--ink); font-weight:700; font-size:20px; padding:12px 26px; border:0; }
+button:disabled { opacity:.6; cursor:default; }
+#status { min-height:1.5em; margin:14px 0 0; }
+#bar { display:flex; flex-wrap:wrap; gap:8px; padding:8px 12px; border-top:1px solid var(--line); }
+.group { flex:1 1 auto; padding:6px 12px 10px; background:#ffffff0a; border-radius:8px; }
+.group h2 { margin:0 0 5px; font-size:14px; line-height:1.3; font-weight:700; color:var(--chord); }
+.group > div { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; }
+#loop,#sing { min-width:130px; }
+#input { max-width:150px; }
+.choice { display:inline-flex; }
+.choice button { border-radius:0; border-right-width:0; }
+.choice button:first-child { border-radius:6px 0 0 6px; } .choice button:last-child { border-radius:0 6px 6px 0; border-right-width:1px; }
+.choice button[aria-pressed=true] { background:var(--chord); }
+#bar button,#bar select { padding:6px 12px; min-height:36px; }
+#notice { position:absolute; left:16px; top:12px; max-width:min(420px,45%); margin:0; padding:10px 14px; border-radius:8px; background:var(--paper); color:var(--ink); }
+#notice:empty { display:none; }
+#loop.live,#sing.live { background:var(--lead); color:var(--ink); border-color:transparent; }
+#bar label { display:flex; align-items:center; gap:8px; }
+input[type=range] { width:100px; accent-color:var(--chord); }
+output { min-width:2.2em; font-variant-numeric:tabular-nums; }
+@media (max-width:1250px) { #bar { gap:6px; padding:6px 8px; } .group { padding:5px 10px; display:flex; gap:12px; align-items:center; } .group h2 { margin:0; } .group > div { gap:8px 10px; } #bar label { gap:6px; } #bar input[type=range] { width:78px; } #bar button,#bar select { padding:6px 10px; } #loop,#sing { min-width:124px; } }
+.clean #bar, .clean #panel, .clean #tutorial, .clean #focus { display:none; }
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main id="stage">
+  <video id="video" playsinline muted></video>
+  <canvas id="glow" aria-hidden="true"></canvas>
+  <canvas id="view" aria-label="Camera view with hand tracking"></canvas>
+  <aside id="panel" aria-label="Live gesture code">
+    <p id="now">No chord  ·  No note</p>
+    <canvas aria-hidden="true"></canvas>
+    <pre><code data-row="fingers" class="c"></code><code data-row="chord" class="c"></code><code data-row="pinch" class="l"></code><code data-row="play" class="l"></code><code data-row="note" class="l"></code><code data-row="bright" class="l"></code><code data-row="fists" class="b"></code><code data-row="beat" class="b"></code><code data-row="peace" class="b"></code><code data-row="sound" class="b"></code><code data-row="fist" class="b"></code><code data-row="loop" class="b"></code></pre>
+  </aside>
+  <div id="focus" hidden></div>
+  <aside id="tutorial" aria-label="Tutorial" hidden>
+    <canvas aria-hidden="true"></canvas>
+    <div>
+      <p data-t="count"></p>
+      <div role="status"><h2 data-t="title"></h2><p data-t="text"></p></div>
+      <div data-t="meter"><i data-t="fill"></i></div>
+      <button data-t="skip">Skip step</button> <button data-t="end">End tutorial</button>
+    </div>
+  </aside>
+  <p id="notice" role="status"></p>
+  <section id="intro"><div>
+    <h1>Play music with your hands</h1>
+    <dl>
+      <dt class="c">Left side</dt><dd>Hold up 1 to 5 fingers to choose a chord. Make a fist to stop it.</dd>
+      <dt class="l">Right side</dt><dd>Pinch thumb and index finger to play. Move up for higher notes, outward for a brighter sound.</dd>
+      <dt class="l">Right peace sign</dt><dd>Hold, then move your hand up or down to pick an instrument.</dd>
+      <dt class="l">Right fist</dt><dd>Hold for a second to record a loop. Repeat to add layers on top.</dd>
+      <dt>Your voice</dt><dd>Click Record voice or press V, then sing into the loop. Wear headphones so the mic hears only you.</dd>
+      <dt>Both fists</dt><dd>Hold for a moment to start or stop the beat.</dd>
+    </dl>
+    <div class="choices"><button id="start">Start camera</button> <button id="learn">Start with tutorial</button></div>
+    <p id="status" role="status">Video and sound stay on this computer and are never uploaded.</p>
+  </div></section>
+</main>
+<div id="bar">
+  <section class="group" aria-labelledby="gSound"><h2 id="gSound">Instrument</h2><div>
+    <span id="sounds" class="choice"></span>
+    <label>Volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+  </div></section>
+  <section class="group" aria-labelledby="gKey"><h2 id="gKey">Key</h2><div>
+    <select id="key" aria-label="Key"></select>
+    <select id="mode" aria-label="Scale"><option value="major">Major</option><option value="minor">Minor</option></select>
+  </div></section>
+  <section class="group" aria-labelledby="gBeat"><h2 id="gBeat">Beat</h2><div>
+    <button id="beat" aria-pressed="false" disabled>Drums</button>
+    <span id="styles" class="choice"></span>
+    <label>Tempo <input id="tempo" type="range" min="60" max="150" value="96"><output id="tempoOut">96</output></label>
+  </div></section>
+  <section class="group" aria-labelledby="gSave"><h2 id="gSave">Song and screen</h2><div>
+    <button id="record" aria-pressed="false" disabled>Save audio</button>
+    <button id="clean" title="Shortcut: F">Clean view</button>
+    <button id="panelToggle" aria-pressed="true">Live code</button>
+  </div></section>
+  <section class="group" aria-labelledby="gLoop"><h2 id="gLoop">Loop</h2><div>
+    <button id="loop" disabled title="Shortcut: L">Record loop</button>
+    <button id="sing" disabled title="Shortcut: V">Record voice</button>
+    <select id="input" aria-label="Microphone" hidden></select>
+    <button id="undo" disabled>Undo layer</button>
+    <button id="clear" disabled>Clear loops</button>
+    <label>Length <select id="bars"><option value="2">2 bars</option><option value="4" selected>4 bars</option><option value="8">8 bars</option></select></label>
+  </div></section>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
