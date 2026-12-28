@@ -34,6 +34,8 @@ const STEPS = [
     show: () => ({ left: FIST, right: FIST }), check: (st, m) => st.toggleBeat ? 1 : m.holding(st.left?.fist && st.right?.fist, 750) * 0.95 },
   { side: 'right', title: 'Switch instrument', text: 'Hold a peace sign on the right side, then move it up or down to choose.',
     show: t => ({ right: pose(count(2)), lift: wave(t) - 0.5 }), check: (st, m) => { if (st.pick !== null) m.seen.add(st.pick); return m.seen.size / 2; } },
+  { side: 'both', title: 'Go on stage', text: 'Open both hands and raise them high. Do it again later to change the camera angle.',
+    show: t => ({ left: pose(OPEN), right: pose(OPEN), lift: wave(t) }), check: (st, m) => st.nextView ? 1 : 0 },
   { side: 'right', title: 'Record a loop', text: 'Hold a fist on the right side only, for one second.',
     show: t => m => m.looper.phase() ? { left: pose(count([1, 3, 4][Math.floor(t / 1.2) % 3])), right: pose(OPEN, wave(t)) } : { right: FIST },
     enter: m => { m.layers = m.looper.layers.length; m.bars = m.looper.bars; m.looper.bars = 2; }, // short, to keep it moving

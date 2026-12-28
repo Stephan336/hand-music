@@ -26,18 +26,21 @@ Choose **Start with tutorial** the first time. It shows each gesture and waits u
 | Right side: hold a peace sign | Open the instrument picker, then move up or down to choose |
 | Right side: hold a fist | Record a loop layer |
 | Both fists, held | Start or stop the drums |
+| Both open hands, held high | Go on stage. Again to change the camera angle |
 
 | Key | What it does |
 |---|---|
 | `1` to `7` | Choose an instrument |
 | `L` | Record a loop layer |
 | `V` | Record your voice into the loop (wear headphones) |
+| `S` | Go on stage, or change the camera angle |
 | `F` | Clean view for filming: hides the controls |
 
 ## What's in it
 
 - **Instruments:** synth, piano, strings, bass, electric guitar, acid synth, wobble bass
 - **Beats:** groove, techno and dubstep, each with its own visual scene
+- **Stage:** cuts you out of your webcam background and puts you in front of a crowd that dances to your beat
 - **Looper:** up to six layers of playing or singing, in time with the beat
 - **Save audio:** records everything you hear to a file
 
@@ -58,6 +61,7 @@ Choose **Start with tutorial** the first time. It shows each gesture and waits u
 | `looper.js` | Loop recording and playback |
 | `voice.js`, `mic-worklet.js` | Microphone recording |
 | `visuals.js` | The light show |
+| `show.js` | The concert stage, crowd and camera angles |
 | `tutorial.js` | Step-by-step walkthrough |
 | `panel.js` | Live code panel |
 | `server.mjs` | Small local web server |

@@ -12,6 +12,7 @@ const files = {
   '/voice.js': ['voice.js', 'text/javascript'],
   '/mic-worklet.js': ['mic-worklet.js', 'text/javascript'],
   '/tutorial.js': ['tutorial.js', 'text/javascript'],
+  '/show.js': ['show.js', 'text/javascript'],
   '/audio.js': ['audio.js', 'text/javascript'],
 };
 const port = 5178;

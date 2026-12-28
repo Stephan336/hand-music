@@ -3,6 +3,7 @@ import { Synth, KEYS, INSTRUMENTS, STYLES, NOTE_COUNT, melody, chords } from './
 import { Looper, MAX_LAYERS } from './looper.js';
 import { Mic } from './voice.js';
 import { Visuals, chordHue, noteHue } from './visuals.js';
+import { Show } from './show.js';
 import { Tutorial } from './tutorial.js';
 import { Panel } from './panel.js';
 
@@ -15,7 +16,9 @@ const video = $('video'), canvas = $('view'), g = canvas.getContext('2d');
 
 export let synth, looper, mic, landmarker, tutorial;
 const panel = new Panel($('panel'), BONES);
-const visuals = new Visuals($('glow'), NOTE_COUNT, BONES, video);
+const visuals = new Visuals($('glow'), NOTE_COUNT, BONES, video, $('person'));
+export const show = new Show({ back: $('back'), front: $('front'), person: $('person'), video }, visuals);
+let vision, visionFiles;
 const performer = new Performer(NOTE_COUNT, Object.keys(INSTRUMENTS).length);
 let notes, chordSet, lastChord = 0, W = 0, H = 0, recorder;
 
@@ -117,6 +120,13 @@ function showLoop() {
 }
 $('start').onclick = () => start(false);
 $('learn').onclick = () => start(true);
+function nextView() {
+  if (!synth || !$('intro').hidden) return;
+  if (!show.next()) { if (vision) show.load(vision, visionFiles); return notice('The stage is still loading. Try again in a few seconds.', 4000); }
+  document.body.classList.toggle('onstage', show.angle > 0); $('stageView').setAttribute('aria-pressed', show.angle > 0);
+}
+$('stageView').onclick = nextView;
+
 // Clean view: only you and the light show, for filming.
 let clean = false;
 function setClean(on) {
@@ -129,6 +139,7 @@ $('clean').onclick = () => setClean(true);
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setClean(false); });
 addEventListener('keydown', e => {
   if (e.key === 'Escape') setClean(false);
+  else if (e.key.toLowerCase() === 's' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.tagName !== 'SELECT') nextView();
   else if (e.key.toLowerCase() === 'f' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.tagName !== 'SELECT') setClean(!clean);
 });
 $('panelToggle').onclick = () => {
@@ -171,8 +182,9 @@ export function initAudio() {
 }
 export async function loadModel() {
   if (landmarker) return landmarker;
-  const { HandLandmarker, FilesetResolver } = await import(MP + '/vision_bundle.mjs');
-  const files = await FilesetResolver.forVisionTasks(MP + '/wasm');
+  vision = await import(MP + '/vision_bundle.mjs');
+  const { HandLandmarker, FilesetResolver } = vision;
+  const files = visionFiles = await FilesetResolver.forVisionTasks(MP + '/wasm');
   const make = delegate => HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numHands: 2 });
   try { landmarker = await make('GPU'); } catch { landmarker = await make('CPU'); }
   return landmarker;
@@ -189,6 +201,7 @@ async function start(withTutorial) {
     video.srcObject = stream; await video.play();
     say('Loading the hand tracker. The first time can take a few seconds.');
     await loadModel();
+    show.load(vision, visionFiles); // in the background, ready for the first time it is wanted
     $('intro').hidden = true;
     if (withTutorial) tutorial.start();
     requestAnimationFrame(loop);
@@ -209,6 +222,7 @@ function loop(now) {
   if (video.readyState >= 2 && video.currentTime !== lastFrame) {
     lastFrame = video.currentTime;
     hands = landmarker.detectForVideo(video, now).landmarks;
+    show.segment(video, now);
   }
   if (video.videoWidth) frame(hands, video.videoWidth, video.videoHeight, now);
 }
@@ -234,7 +248,10 @@ export function frame(landmarks, vw, vh, now) {
   looper.capture(state);
   tutorial.update(state, now);
   showLoop();
-  visuals.frame(state, W, H, now, synth);
+  if (state.nextView) nextView();
+  const cam = show.camera(now);
+  visuals.frame(state, W, H, now, synth, cam, show.on);
+  show.draw(state, W, H, now, synth, looper.layers.length, { chord: chordSet[state.chord - 1]?.name ?? '', note: state.playing ? notes[state.note].name : '' });
   draw(state);
   if (!$('panel').hidden) panel.update(state, chordSet[state.chord - 1]?.name, notes[state.note]?.name, synth.beat,
     { waiting: 'count-in', recording: 'recording' }[looper.phase()] ?? (looper.layers.length ? looper.layers.length + (looper.layers.length > 1 ? ' layers' : ' layer') : 'empty'));
@@ -246,7 +263,7 @@ function draw(st) {
   g.textBaseline = 'middle';
   const font = (px, w = 400) => g.font = `${w} ${px}px Bahnschrift,"DIN Alternate","Segoe UI",sans-serif`;
   const mid = W / 2;
-  if (!clean) { // guides, hidden in clean view
+  if (!clean && !show.on) { // guides, hidden in clean view and on stage
   g.fillStyle = '#ffffff40'; g.fillRect(mid, 0, 1, H);
 
   // Note ladder
@@ -279,7 +296,7 @@ function draw(st) {
     });
   } else if (shown < 1) { font(64, 700); g.textAlign = 'center'; g.globalAlpha = Math.min(1, 2 * (1 - shown)); g.fillStyle = PAPER; g.fillText(INSTRUMENTS[sound].name, mid, H * 0.16); g.globalAlpha = 1; }
   if (!clean || looper.phase()) drawLoop(font);
-  if (!st.left && !st.right && !looper.layers.length && !tutorial.active && !clean) { font(20); g.textAlign = 'center'; g.fillStyle = PAPER; g.fillText('Raise your hands into view', mid, H - 28); }
+  if (!st.left && !st.right && !looper.layers.length && !tutorial.active && !clean && !show.on) { font(20); g.textAlign = 'center'; g.fillStyle = PAPER; g.fillText('Raise your hands into view', mid, H - 28); }
 }
 
 // Loop strip: one row per layer, chords as bars and melody as dots, with a moving playhead.

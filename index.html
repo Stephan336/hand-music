@@ -68,13 +68,19 @@ input[type=range] { width:100px; accent-color:var(--chord); }
 output { min-width:2.2em; font-variant-numeric:tabular-nums; }
 @media (max-width:1250px) { #bar { gap:6px; padding:6px 8px; } .group { padding:5px 10px; display:flex; gap:12px; align-items:center; } .group h2 { margin:0; } .group > div { gap:8px 10px; } #bar label { gap:6px; } #bar input[type=range] { width:78px; } #bar button,#bar select { padding:6px 10px; } #loop,#sing { min-width:124px; } }
 .clean #bar, .clean #panel, .clean #tutorial, .clean #focus { display:none; }
+#person { object-fit:cover; filter:contrast(1.08) saturate(1.15); }
+#glow.far { -webkit-mask-image:radial-gradient(closest-side,#000 70%,transparent); mask-image:radial-gradient(closest-side,#000 70%,transparent); }
+.onstage #panel { display:none; }
 [hidden] { display:none !important; }
 </style>
 </head>
 <body>
 <main id="stage">
+  <canvas id="back" aria-hidden="true" hidden></canvas>
   <video id="video" playsinline muted></video>
+  <canvas id="person" aria-hidden="true" hidden></canvas>
   <canvas id="glow" aria-hidden="true"></canvas>
+  <canvas id="front" aria-hidden="true" hidden></canvas>
   <canvas id="view" aria-label="Camera view with hand tracking"></canvas>
   <aside id="panel" aria-label="Live gesture code">
     <p id="now">No chord  ·  No note</p>
@@ -99,6 +105,7 @@ output { min-width:2.2em; font-variant-numeric:tabular-nums; }
       <dt class="l">Right side</dt><dd>Pinch thumb and index finger to play. Move up for higher notes, outward for a brighter sound.</dd>
       <dt class="l">Right peace sign</dt><dd>Hold, then move your hand up or down to pick an instrument.</dd>
       <dt class="l">Right fist</dt><dd>Hold for a second to record a loop. Repeat to add layers on top.</dd>
+      <dt>Both hands high</dt><dd>Open hands, held up, take you on stage. Again to change the camera angle.</dd>
       <dt>Your voice</dt><dd>Click Record voice or press V, then sing into the loop. Wear headphones so the mic hears only you.</dd>
       <dt>Both fists</dt><dd>Hold for a moment to start or stop the beat.</dd>
     </dl>
@@ -120,8 +127,9 @@ output { min-width:2.2em; font-variant-numeric:tabular-nums; }
     <span id="styles" class="choice"></span>
     <label>Tempo <input id="tempo" type="range" min="60" max="150" value="96"><output id="tempoOut">96</output></label>
   </div></section>
-  <section class="group" aria-labelledby="gSave"><h2 id="gSave">Song and screen</h2><div>
+  <section class="group" aria-labelledby="gSave"><h2 id="gSave">Show</h2><div>
     <button id="record" aria-pressed="false" disabled>Save audio</button>
+    <button id="stageView" aria-pressed="false" title="Shortcut: S">Stage</button>
     <button id="clean" title="Shortcut: F">Clean view</button>
     <button id="panelToggle" aria-pressed="true">Live code</button>
   </div></section>

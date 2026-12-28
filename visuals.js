@@ -8,7 +8,8 @@ const hsl = (h, s, l, a = 1) => `hsla(${((h % 360) + 360) % 360},${s}%,${l}%,${M
 const layer = () => { const c = document.createElement('canvas'); return { c, g: c.getContext('2d') }; };
 
 export class Visuals {
-  constructor(canvas, noteCount, bones, video) {
+  constructor(canvas, noteCount, bones, video, person) {
+    this.person = person;
     this.canvas = canvas; this.g = canvas.getContext('2d'); this.count = noteCount; this.bones = bones; this.video = video;
     this.echo = [layer(), layer()];
     this.trails = new Map(); this.sparks = []; this.rings = [];
@@ -59,7 +60,7 @@ export class Visuals {
     this.power += ((synth.beat ? 1 : 0.3) - this.power) * Math.min(1, dt * 3);
   }
 
-  frame(st, W, H, now, synth) {
+  frame(st, W, H, now, synth, cam, onStage) {
     const gapMs = now - this.last, dt = Math.min(0.05, Math.max(0, gapMs / 1000)); this.last = now;
     // If the computer struggles for a while, draw at a lower resolution instead of stuttering.
     if (gapMs > 0 && gapMs < 200) this.pace += (gapMs - this.pace) * 0.01;
@@ -81,15 +82,17 @@ export class Visuals {
     g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
     g.lineCap = g.lineJoin = 'round';
 
+    if (!onStage) { // on stage, the venue supplies the scenery
     this.wash(g, W * 0.12, H, Math.max(W, H) * (0.55 + 0.14 * this.kick), this.shown, 0.5 * this.level * this.glow + 0.08 * this.kick);
     this.wash(g, W * 0.92, H * 0.05, Math.max(W, H) * 0.5, this.shown + 60, 0.32 * this.level);
     if (synth.style === 'techno') this.grid(g, W, H, now, synth);
     else if (synth.style === 'dubstep') this.cone(g, W, H, now);
     else this.ribbons(g, W, H, now);
     this.drift(g, W, H, now, dt);
+    }
 
     this.echoes(st, W, H, now, dt, calm);
-    this.halos(g, st, W, H, now, synth);
+    this.halos(g, st, W, H, now, synth, onStage);
     if (st.left && st.right && st.chord && st.playing) this.lightning(g, st, now, calm);
     this.hands(g, st, 1);
     this.particles(g, dt);
@@ -98,8 +101,9 @@ export class Visuals {
     // The picture itself jumps with the kick. Video and light move together so hands stay lined up.
     const jump = calm ? 0 : this.kick * (synth.style === 'groove' ? 0.012 : 0.035);
     const shake = !calm && synth.style === 'dubstep' ? this.kick * 7 : 0, sx = shake * Math.sin(now / 17), sy = shake * Math.cos(now / 13);
-    const move = `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px) scale(${(1 + jump).toFixed(4)})`;
-    canvas.style.transform = move; this.video.style.transform = move + ' scaleX(-1)';
+    const move = `translate(${sx.toFixed(1)}px,${(sy + cam.y * H).toFixed(1)}px) scale(${((1 + jump) * cam.s).toFixed(4)})`;
+    canvas.style.transform = move; this.video.style.transform = this.person.style.transform = move + ' scaleX(-1)';
+    canvas.classList.toggle('far', cam.s < 0.98); // soften the edges once the picture is smaller than the screen
   }
 
   wash(g, x, y, r, hue, a) {
@@ -205,7 +209,7 @@ export class Visuals {
     }
   }
   // Spectrum rings around whatever is sounding.
-  halos(g, st, W, H, now, synth) {
+  halos(g, st, W, H, now, synth, onStage) {
     const ring = (x, y, r, hue, a) => {
       g.beginPath();
       for (let i = 0; i < 96; i++) {
@@ -220,7 +224,7 @@ export class Visuals {
       g.beginPath(); g.arc(st.right.tip.x, st.right.tip.y, 13, 0, TAU); g.strokeStyle = hsl(noteHue(Math.max(0, st.note), this.count), 100, 75, 0.9); g.lineWidth = 2.5; g.stroke();
     }
     if (st.chord && st.left) ring(st.left.x, (st.left.points[0].y + st.left.points[9].y) / 2, 84 + 14 * this.kick, chordHue(st.chord), 0.5);
-    if (!st.left && !st.right && synth.timer) ring(W / 2, H * 0.5, H * 0.17 * (1 + 0.12 * this.kick), this.shown, 0.8);
+    if (!st.left && !st.right && synth.timer && !onStage) ring(W / 2, H * 0.5, H * 0.17 * (1 + 0.12 * this.kick), this.shown, 0.8);
   }
   // Electricity between the hands while both are playing.
   lightning(g, st, now, calm) {

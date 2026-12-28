@@ -29,14 +29,25 @@ export class Performer {
     this.candidate = 0; this.since = 0; this.chordSeen = -1e9; this.leadSeen = -1e9;
     this.fistsSince = null; this.fistsUsed = false;
     this.loopSince = null; this.loopUsed = false;
+    this.highSince = null; this.highUsed = false;
     this.peaceSince = null; this.peaceSeen = -1e9; this.pick = null;
   }
   update(hands, width, height, now) {
     let left = null, right = null;
     for (const h of hands) { if (h.x < width / 2) left ??= h; else right ??= h; }
 
+    // Both open hands held high: change the camera angle, once per raise.
+    const high = h => h && h.fingers >= 4 && h.pinch > 0.6 && h.points[9].y < height * 0.32;
+    let nextView = false;
+    const raised = high(left) && high(right);
+    if (raised) {
+      this.highSince ??= now;
+      if (!this.highUsed && now - this.highSince >= 600) { this.highUsed = true; nextView = true; }
+    } else { this.highSince = null; this.highUsed = false; }
+
     // Left side: finger count picks the chord once held for 120 ms.
-    if (left) {
+    if (raised) this.chordSeen = now; // reaching up is not a chord change
+    else if (left) {
       this.chordSeen = now;
       const n = left.fist ? 0 : left.fingers;
       if (n !== this.candidate) { this.candidate = n; this.since = now; }
@@ -77,7 +88,7 @@ export class Performer {
       }
     } else if (now - this.peaceSeen > 150) { this.peaceSince = null; this.pick = null; }
 
-    return { pick: this.pick, recordLoop, chord: this.chord, note: this.note, playing: this.playing, brightness: this.brightness, toggleBeat, left, right };
+    return { nextView, pick: this.pick, recordLoop, chord: this.chord, note: this.note, playing: this.playing, brightness: this.brightness, toggleBeat, left, right };
   }
 }
 
