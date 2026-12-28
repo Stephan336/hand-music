@@ -79,13 +79,15 @@ export class Show {
     const { back, front, person, video } = this, on = this.on;
     for (const c of [back, front, person]) c.hidden = !on;
     video.style.opacity = this.room;
-    if (!on) { this.confetti.length = 0; this.wasBeat = synth.beat; this.layers = layers; this.style = synth.style; return; }
+    if (!on) { this.confetti.length = 0; this.drops = this.visuals.drops; this.wasBeat = synth.beat; this.layers = layers; this.style = synth.style; return; }
     for (const c of [back, front]) if (c.width !== Math.round(W) || c.height !== Math.round(H)) { c.width = Math.round(W); c.height = Math.round(H); }
 
     const { kick, level, shown: hue } = this.visuals, dt = this.dt;
     // The drop, a new layer or a new beat sets the crowd off.
     if (synth.beat && (!this.wasBeat || this.style !== synth.style)) this.cheer(1);
     else if (layers > this.layers) this.cheer(0.7);
+    if (this.visuals.drops !== this.drops) { if (this.drops !== undefined) { this.cheer(1); this.cheer(1); this.energy = 1; } this.drops = this.visuals.drops; }
+    this.tension = this.visuals.tension;
     this.wasBeat = synth.beat; this.style = synth.style; this.layers = layers;
     this.hype *= Math.exp(-dt / 3.5);
     this.energy += (clamp((synth.beat ? 0.42 : 0.12) + 0.07 * layers + 0.3 * level + 0.5 * this.hype) - this.energy) * Math.min(1, dt * 2.5);
@@ -115,7 +117,7 @@ export class Show {
     for (let i = 0; i < count; i++) {
       const x = W * (0.06 + 0.88 * i / (count - 1)), ang = Math.PI / 2 + Math.sin(now / (this.calm.matches ? 4000 : 1300) + i * 0.9) * 0.55 + (0.5 - i / (count - 1)) * 0.5;
       const len = H * reach, wide = H * 0.055, ex = x + Math.cos(ang) * len, ey = y + Math.sin(ang) * len, nx = -Math.sin(ang) * wide, ny = Math.cos(ang) * wide;
-      const f = g.createLinearGradient(x, y, ex, ey), a = power * (0.16 + 0.24 * kick + 0.22 * this.energy);
+      const f = g.createLinearGradient(x, y, ex, ey), a = power * (0.16 + 0.24 * kick + 0.22 * this.energy) * (1 - 0.65 * (this.tension ?? 0));
       f.addColorStop(0, hsl(hue + i * 22, 100, 72, a)); f.addColorStop(1, hsl(hue + i * 22, 100, 55, 0));
       g.fillStyle = f; g.beginPath(); g.moveTo(x - 3, y); g.lineTo(ex + nx, ey + ny); g.lineTo(ex - nx, ey - ny); g.lineTo(x + 3, y); g.fill();
       g.fillStyle = hsl(hue + i * 22, 100, 88, 0.9 * power); g.beginPath(); g.arc(x, y, H * 0.007, 0, TAU); g.fill();
@@ -124,12 +126,12 @@ export class Show {
   }
 
   crowd(g, people, W, H, now, beat, hue, dark, rim) {
-    const e = this.energy, calm = this.calm.matches ? 0.25 : 1, bodies = new Path2D(), arms = new Path2D(), phones = [];
+    const low = this.tension ?? 0, e = this.energy, calm = this.calm.matches ? 0.25 : 1, bodies = new Path2D(), arms = new Path2D(), phones = [];
     let size = 0;
     for (const d of people) {
       const u = d.u * H, x0 = d.x * W; size = Math.max(size, u);
-      const hop = Math.abs(Math.sin(Math.PI * (beat + d.off * 0.16))) * (0.25 + e * 2.1 * (0.5 + d.wild * 0.5)) * u * calm;
-      const sway = Math.sin(Math.PI * beat + d.off * TAU) * u * (0.25 + 0.35 * e) * calm, x = x0 + sway, y = d.y * H - hop;
+      const hop = Math.abs(Math.sin(Math.PI * (beat + d.off * 0.16))) * (0.25 + e * 2.1 * (0.5 + d.wild * 0.5)) * u * calm * (1 - 0.85 * low);
+      const sway = Math.sin(Math.PI * beat + d.off * TAU) * u * (0.25 + 0.35 * e) * calm, x = x0 + sway, y = d.y * H - hop + low * u * 1.7; // the crowd sinks down, ready to jump
       bodies.moveTo(x + u, y); bodies.arc(x, y, u, 0, TAU);
       bodies.moveTo(x - u * 1.9, y + u * 2.3); bodies.quadraticCurveTo(x - u * 1.7, y + u * 1.35, x, y + u * 1.2); bodies.quadraticCurveTo(x + u * 1.7, y + u * 1.35, x + u * 1.9, y + u * 2.3);
       bodies.lineTo(x0 + u * 1.7, y + u * 12); bodies.lineTo(x0 - u * 1.7, y + u * 12); bodies.closePath();

@@ -142,12 +142,25 @@ addEventListener('keydown', e => {
   else if (e.key.toLowerCase() === 's' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.tagName !== 'SELECT') nextView();
   else if (e.key.toLowerCase() === 'f' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.tagName !== 'SELECT') setClean(!clean);
 });
+// Hold B to build, let go to drop.
+let held = false;
+const letGo = () => { if (held) { held = false; drop(); } };
+addEventListener('keydown', e => {
+  if (e.key.toLowerCase() !== 'b' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'SELECT' || !synth || !$('intro').hidden) return;
+  held = true; buildUp();
+});
+addEventListener('keyup', e => { if (e.key.toLowerCase() === 'b') letGo(); });
+addEventListener('blur', letGo);
+
 $('panelToggle').onclick = () => {
   const show = $('panel').hidden;
   $('panel').hidden = !show; $('panelToggle').setAttribute('aria-pressed', show);
 };
 
-function toggleBeat() { synth.setBeat(!synth.beat); $('beat').setAttribute('aria-pressed', synth.beat); }
+function toggleBeat() { synth.setBeat(!synth.beat); showBeat(); }
+function showBeat() { $('beat').setAttribute('aria-pressed', synth.beat); }
+function buildUp() { synth.build(); showBeat(); }
+function drop() { const coming = synth.release(); showBeat(); return coming; }
 
 function toggleRecord() {
   if (recorder?.state === 'recording') return recorder.stop();
@@ -216,26 +229,29 @@ async function start(withTutorial) {
   }
 }
 
-let lastFrame = -1, hands = [];
+let lastFrame = -1, hands = [], owners = [];
+const OWNER = { Left: 'left', Right: 'right' };
 function loop(now) {
   requestAnimationFrame(loop);
   if (video.readyState >= 2 && video.currentTime !== lastFrame) {
     lastFrame = video.currentTime;
-    hands = landmarker.detectForVideo(video, now).landmarks;
+    const found = landmarker.detectForVideo(video, now);
+    hands = found.landmarks;
+    owners = (found.handedness ?? []).map(h => OWNER[h[0]?.categoryName]);
     show.segment(video, now);
   }
-  if (video.videoWidth) frame(hands, video.videoWidth, video.videoHeight, now);
+  if (video.videoWidth) frame(hands, video.videoWidth, video.videoHeight, now, owners);
 }
 
 // Landmarks in, sound and picture out.
-export function frame(landmarks, vw, vh, now) {
+export function frame(landmarks, vw, vh, now, owners = []) {
   const ratio = devicePixelRatio || 1;
   W = canvas.clientWidth; H = canvas.clientHeight;
   if (canvas.width !== Math.round(W * ratio) || canvas.height !== Math.round(H * ratio)) { canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio); }
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
   // Same crop as the video's object-fit: cover, mirrored.
   const s = Math.max(W / vw, H / vh);
-  const read = landmarks.map(l => readHand(l.map(p => ({ x: W / 2 - (p.x - 0.5) * vw * s, y: H / 2 + (p.y - 0.5) * vh * s }))));
+  const read = landmarks.map((l, i) => readHand(l.map(p => ({ x: W / 2 - (p.x - 0.5) * vw * s, y: H / 2 + (p.y - 0.5) * vh * s })), owners[i]));
   const state = performer.update(read, W, H, now);
 
   if (state.pick !== null && SOUNDS[state.pick] !== sound) setSound(SOUNDS[state.pick]);
@@ -244,6 +260,8 @@ export function frame(landmarks, vw, vh, now) {
   if (state.chord !== lastChord) { lastChord = state.chord; synth.live.setChord(lastChord ? chordSet[lastChord - 1] : null); }
   synth.live.setLead(notes[state.note]?.midi, state.playing, state.brightness);
   if (state.toggleBeat) toggleBeat();
+  if (state.build) buildUp();
+  if (state.drop) state.drop = drop();
   if (state.recordLoop) looper.record();
   looper.capture(state);
   tutorial.update(state, now);

@@ -1,7 +1,8 @@
 // Turns 21 hand landmarks (in screen pixels) into musical signals. No DOM, no audio.
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export function readHand(p) {
+// owner: whose hand it is, 'left' or 'right', if the tracker knows.
+export function readHand(p, owner) {
   const wrist = p[0];
   const palm = Math.max(dist(wrist, p[9]), dist(p[5], p[17]), 1);
   const open = (tip, pip) => dist(p[tip], wrist) > dist(p[pip], wrist) * 1.12;
@@ -11,7 +12,7 @@ export function readHand(p) {
   const fingers = [thumb, index, ...others].filter(Boolean).length;
   const reaching = dist(p[8], wrist) / palm > 1.15; // false when the index is curled into a fist
   return {
-    points: p,
+    points: p, owner, palm,
     x: (p[0].x + p[9].x) / 2,
     tip: { x: (p[4].x + p[8].x) / 2, y: (p[4].y + p[8].y) / 2 },
     fingers,
@@ -27,7 +28,9 @@ export class Performer {
     this.noteCount = noteCount; this.soundCount = soundCount;
     this.chord = 0; this.note = -1; this.playing = false; this.brightness = 0.5;
     this.candidate = 0; this.since = 0; this.chordSeen = -1e9; this.leadSeen = -1e9;
-    this.fistsSince = null; this.fistsUsed = false;
+    this.crossSince = null; this.crossUsed = false; this.crossSeen = -1e9;
+    this.fistsSince = null; this.building = false; this.openSince = null; this.fistSeen = -1e9; this.dropAt = -1e9; this.latched = false;
+    this.stopped = { chord: 0, at: -1e9 };
     this.loopSince = null; this.loopUsed = false;
     this.highSince = null; this.highUsed = false;
     this.peaceSince = null; this.peaceSeen = -1e9; this.pick = null;
@@ -36,22 +39,62 @@ export class Performer {
     let left = null, right = null;
     for (const h of hands) { if (h.x < width / 2) left ??= h; else right ??= h; }
 
+    // Hands crossed over each other: toggle the beat, once per cross. The tracker can lose
+    // a hand for a moment while they overlap, so a short gap does not end the cross.
+    const mine = hands.find(h => h.owner === 'left'), other = hands.find(h => h.owner === 'right');
+    if (mine && other && mine.x - other.x > 0.3 * Math.min(mine.palm, other.palm)) { this.crossSeen = now; this.crossSince ??= now; }
+    const crossed = now - this.crossSeen < 250;
+    let toggleBeat = false;
+    if (!crossed) { this.crossSince = null; this.crossUsed = false; }
+    else if (!this.crossUsed && this.crossSeen === now && now - this.crossSince >= 250) { this.crossUsed = true; toggleBeat = true; }
+    // Crossed hands play nothing new: the chord carries on and the melody rests.
+    if (crossed) {
+      this.chordSeen = now; this.candidate = this.chord; this.playing = false;
+      this.building = false; this.fistsSince = null;
+      this.loopSince = null; this.loopUsed = true; this.peaceSince = null; this.pick = null; this.highSince = null;
+      return { crossed, toggleBeat, build: false, drop: false, building: false, nextView: false, recordLoop: false, pick: null, chord: this.chord, note: this.note, playing: false, brightness: this.brightness, left, right };
+    }
+
+    // Both fists clenched: build up. Opening a hand, or dropping both out of view, is the drop.
+    let build = false, drop = false;
+    const fists = left?.fist && right?.fist;
+    if (left?.fist || right?.fist) this.fistSeen = now;
+    if (!this.building) {
+      if (!fists) this.fistsSince = null;
+      else {
+        this.fistsSince ??= now;
+        if (now - this.fistsSince >= 300) {
+          this.building = build = true; this.openSince = null; this.latched = false;
+          if (!this.chord && now - this.stopped.at < 900) this.chord = this.stopped.chord; // one fist closed a little early
+        }
+      }
+    } else {
+      const open = [left, right].some(h => h && !h.fist && h.fingers >= 2);
+      if (open) this.openSince ??= now; else this.openSince = null;
+      if ((open && now - this.openSince >= 60) || now - this.fistSeen > 500) {
+        this.building = false; this.fistsSince = null; drop = true; this.dropAt = now; this.latched = true;
+      }
+    }
+    // The open hands of a drop are not a new chord. The old one holds until the left hand shows something else.
+    if (this.latched && now - this.dropAt > 500 && (left ? left.fingers < 5 : now - this.dropAt > 1500)) this.latched = false;
+
     // Both open hands held high: change the camera angle, once per raise.
     const high = h => h && h.fingers >= 4 && h.pinch > 0.6 && h.points[9].y < height * 0.32;
     let nextView = false;
     const raised = high(left) && high(right);
     if (raised) {
       this.highSince ??= now;
+      if (now - this.dropAt < 1500) this.highUsed = true; // hands thrown up for a drop
       if (!this.highUsed && now - this.highSince >= 600) { this.highUsed = true; nextView = true; }
     } else { this.highSince = null; this.highUsed = false; }
 
     // Left side: finger count picks the chord once held for 120 ms.
-    if (raised) this.chordSeen = now; // reaching up is not a chord change
+    if (raised || fists || this.building || this.latched) { this.chordSeen = now; this.candidate = this.chord; this.since = now; } // not a chord change
     else if (left) {
       this.chordSeen = now;
       const n = left.fist ? 0 : left.fingers;
       if (n !== this.candidate) { this.candidate = n; this.since = now; }
-      if (now - this.since >= 120) this.chord = n;
+      if (now - this.since >= 120) { if (!n && this.chord) this.stopped = { chord: this.chord, at: now }; this.chord = n; }
     } else if (now - this.chordSeen > 400) { this.chord = 0; this.candidate = 0; }
 
     // Right side: pinch to play, height is pitch, sideways is brightness.
@@ -64,17 +107,10 @@ export class Performer {
       this.brightness = Math.min(1, Math.max(0, (right.tip.x / width - 0.5) * 2));
     } else if (now - this.leadSeen > 200) { this.playing = false; this.note = -1; }
 
-    // Both fists held: toggle the beat, once per hold.
-    let toggleBeat = false;
-    if (left?.fist && right?.fist) {
-      this.fistsSince ??= now;
-      if (!this.fistsUsed && now - this.fistsSince >= 700) { this.fistsUsed = true; toggleBeat = true; }
-    } else { this.fistsSince = null; this.fistsUsed = false; }
-
     // Right fist alone, held for a second: record a loop layer. Opening the hand re-arms it.
     let recordLoop = false;
     if (right?.fist) {
-      if (left?.fist) { this.loopSince = null; this.loopUsed = true; }
+      if (left?.fist || this.building) { this.loopSince = null; this.loopUsed = true; }
       this.loopSince ??= now;
       if (!this.loopUsed && now - this.loopSince >= 1000) { this.loopUsed = true; recordLoop = true; }
     } else { this.loopSince = null; this.loopUsed = false; }
@@ -88,7 +124,7 @@ export class Performer {
       }
     } else if (now - this.peaceSeen > 150) { this.peaceSince = null; this.pick = null; }
 
-    return { nextView, pick: this.pick, recordLoop, chord: this.chord, note: this.note, playing: this.playing, brightness: this.brightness, toggleBeat, left, right };
+    return { crossed, build, drop, building: this.building, nextView, pick: this.pick, recordLoop, chord: this.chord, note: this.note, playing: this.playing, brightness: this.brightness, toggleBeat, left, right };
   }
 }
 

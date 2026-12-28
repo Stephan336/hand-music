@@ -14,7 +14,7 @@ export class Visuals {
     this.echo = [layer(), layer()];
     this.trails = new Map(); this.sparks = []; this.rings = [];
     this.dust = Array.from({ length: 46 }, () => ({ x: Math.random(), y: Math.random(), z: 0.3 + Math.random() * 0.7, p: Math.random() * TAU }));
-    this.level = 0; this.low = 0; this.mid = 0; this.kick = 0; this.snare = 0; this.glow = 0; this.power = 0;
+    this.level = 0; this.low = 0; this.mid = 0; this.kick = 0; this.snare = 0; this.glow = 0; this.power = 0; this.flash = 0; this.tension = 0; this.drops = 0;
     this.hue = 44; this.shown = 44; this.last = 0; this.pace = 16; this.quality = 1;
     this.lastNote = -1; this.wasPlaying = false; this.lastChord = 0;
     this.wave = new Float32Array(1024); this.bins = new Uint8Array(512); this.bars = new Float32Array(48); this.sprites = {};
@@ -54,9 +54,16 @@ export class Visuals {
       if (e.t > synth.ctx.currentTime) return true;
       if (e.type === 'kick') { this.kick = 1; if (synth.style !== 'groove') this.rings.push({ x: W / 2, y: H / 2, hue: this.hue + 30, age: 0, size: Math.max(W, H) * 0.6 }); }
       else if (e.type === 'snare') this.snare = 1;
+      else if (e.type === 'roll') this.kick = Math.max(this.kick, 0.3);
+      else if (e.type === 'drop') {
+        this.flash = this.kick = 1; this.drops++;
+        for (let i = 0; i < 6; i++) this.burst(W * (0.1 + 0.16 * i), H * (0.35 + 0.3 * (i % 2)), this.hue + i * 40, 40, 420);
+      }
       else this.burst(W * (0.5 + e.x / 2), noteY(e.note, H, this.count), noteHue(e.note, this.count), 10, 100);
       return false;
     });
+    this.flash *= Math.exp(-dt * 4);
+    this.tension += (synth.tension() - this.tension) * Math.min(1, dt * (synth.rise ? 8 : 30));
     this.power += ((synth.beat ? 1 : 0.3) - this.power) * Math.min(1, dt * 3);
   }
 
@@ -96,16 +103,30 @@ export class Visuals {
     if (st.left && st.right && st.chord && st.playing) this.lightning(g, st, now, calm);
     this.hands(g, st, 1);
     this.particles(g, dt);
+    if (this.tension > 0.01) this.squeeze(g, W, H, now, calm);
+    if (this.flash > 0.01) { g.fillStyle = hsl(this.shown, 100, 88, this.flash * (calm ? 0.15 : 0.55)); g.fillRect(0, 0, W, H); }
     if (this.snare > 0.25 && synth.style === 'dubstep' && !calm) this.glitch(W, H);
 
     // The picture itself jumps with the kick. Video and light move together so hands stay lined up.
     const jump = calm ? 0 : this.kick * (synth.style === 'groove' ? 0.012 : 0.035);
-    const shake = !calm && synth.style === 'dubstep' ? this.kick * 7 : 0, sx = shake * Math.sin(now / 17), sy = shake * Math.cos(now / 13);
-    const move = `translate(${sx.toFixed(1)}px,${(sy + cam.y * H).toFixed(1)}px) scale(${((1 + jump) * cam.s).toFixed(4)})`;
+    const pull = calm || onStage ? 0 : this.tension * 0.08; // lean in while it builds
+    const shake = calm ? 0 : (synth.style === 'dubstep' ? this.kick * 7 : 0) + this.tension ** 2 * 5 + this.flash * 12, sx = shake * Math.sin(now / 17), sy = shake * Math.cos(now / 13);
+    const move = `translate(${sx.toFixed(1)}px,${(sy + cam.y * H).toFixed(1)}px) scale(${((1 + jump + pull) * cam.s).toFixed(4)})`;
     canvas.style.transform = move; this.video.style.transform = this.person.style.transform = move + ' scaleX(-1)';
     canvas.classList.toggle('far', cam.s < 0.98); // soften the edges once the picture is smaller than the screen
   }
 
+  // Build-up: rings close in on the middle, faster and brighter as the tension grows.
+  squeeze(g, W, H, now, calm) {
+    const u = this.tension, R = Math.hypot(W, H) * 0.55;
+    this.closing = ((this.closing ?? 0) + (now - (this.squeezed ?? now)) / 1000 * (calm ? 0.3 : 0.4 + 1.8 * u)) % 1; this.squeezed = now;
+    for (let i = 0; i < 6; i++) {
+      const v = (i / 6 + this.closing) % 1, a = u * v * (1 - v) * 3;
+      g.beginPath(); g.arc(W / 2, H / 2, R * (1 - v) ** 1.4 + 20, 0, TAU);
+      g.strokeStyle = hsl(this.shown + 180 * u, 100, 70, a * 0.3); g.lineWidth = 16; g.stroke();
+      g.strokeStyle = hsl(this.shown + 180 * u, 100, 82, a); g.lineWidth = 2 + 3 * u; g.stroke();
+    }
+  }
   wash(g, x, y, r, hue, a) {
     const f = g.createRadialGradient(x, y, 0, x, y, r);
     f.addColorStop(0, hsl(hue, 90, 55, a)); f.addColorStop(1, hsl(hue, 90, 40, 0));

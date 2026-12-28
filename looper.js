@@ -30,7 +30,7 @@ export class Looper {
   record(sung = false) {
     if (this.phase() || this.layers.length >= MAX_LAYERS) return;
     this.synth.looping = true; this.synth.run();
-    const start = Math.ceil((this.synth.position() + 8) / 16) * 16; // next bar, at least two beats away
+    const zero = this.synth.downbeat, start = zero + Math.ceil((this.synth.position() + 8 - zero) / 16) * 16; // next bar, at least two beats away
     if (!this.layers.length) { this.origin = start; this.length = this.bars * 16; }
     this.rec = { start, end: start + this.length, cells: [], sung, voice: sung ? new SungVoice(this.synth, this.length) : new Voice(this.synth, 0.8), chord: 0, prev: null };
     this.layers.push(this.rec);
@@ -58,7 +58,7 @@ export class Looper {
   }
   // Called by the transport slightly ahead of each 16th note.
   step(step, t) {
-    if (this.rec && this.layers.length === 1 && !this.synth.beat && step % 4 === 0 && step < this.rec.end) this.synth.click(t, step % 16 === 0);
+    if (this.rec && this.layers.length === 1 && !this.synth.beat && step % 4 === 0 && step < this.rec.end) this.synth.click(t, (step - this.synth.downbeat) % 16 === 0);
     const { notes, chordSet } = this.music();
     this.layers.forEach((l, n) => {
       if (l.sung) {

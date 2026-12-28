@@ -26,8 +26,9 @@ export class Panel {
     this.row('play', `if (pinch < ${st.playing ? '0.48' : '0.33'}) play()`, st.playing);
     this.row('note', `note = ${noteName ?? 'none'}`, st.playing);
     this.row('bright', `brightness = ${right ? Math.round(st.brightness * 100) + '%' : 'none'}`, st.playing);
-    this.row('fists', 'if (bothFists) toggleBeat()', left?.fist && right?.fist);
+    this.row('fists', 'if (handsCrossed) toggleBeat()', st.crossed);
     this.row('beat', `beat = ${beat ? 'on' : 'off'}`, beat);
+    this.row('build', st.building ? 'buildUp()  // open = drop' : 'if (bothFists) buildUp()', st.building);
     this.row('peace', 'if (peaceSign) pickSound()', right?.peace && !st.playing);
     this.row('sound', `sound = ${st.sound}`, st.chord || st.playing);
     this.row('fist', 'if (rightFist) recordLoop()', right?.fist && !left?.fist);

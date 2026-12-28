@@ -67,7 +67,11 @@ export class Synth {
     const nd = this.noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
 
     // Played sounds pass through one bus, so a heavy kick can duck them (the techno 'pump').
-    this.bus = c.createGain(); this.bus.connect(this.master); this.bus.connect(this.wet);
+    this.bus = c.createGain();
+    // A build-up thins them out with this filter, and the gate gives the breath of silence before the drop.
+    this.sweep = c.createBiquadFilter(); this.sweep.type = 'highpass'; this.sweep.frequency.value = 20;
+    this.gate = c.createGain(); this.bus.connect(this.sweep).connect(this.gate); this.gate.connect(this.master); this.gate.connect(this.wet);
+    this.rise = null; this.downbeat = 0; this.hot = -1; // hot: the drums play harder until this step
     this.style = 'groove'; this.robot = null; this.tonic = () => null;
     this.live = new Voice(this, 1);
     this.tempo = 96; this.beat = false; this.looping = false; this.step = 0; this.timer = null;
@@ -76,20 +80,79 @@ export class Synth {
   }
   setVolume(v) { this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02); }
 
-  setBeat(on) { this.beat = on; this.run(); }
+  setBeat(on) { if (!on) { this.endRise(this.ctx.currentTime); this.hot = -1; } this.beat = on; this.run(); }
+
+  // Build-up: tension grows for two bars, then holds until release() asks for the drop.
+  build() {
+    if (this.rise) return;
+    const before = this.beat; this.beat = true; this.run();
+    const c = this.ctx, t = c.currentTime, chord = this.live.chord ?? this.loopChord() ?? this.tonic();
+    const wind = c.createBufferSource(), band = c.createBiquadFilter(), tone = c.createOscillator(), soft = c.createBiquadFilter(), out = c.createGain(), hum = c.createGain();
+    wind.buffer = this.noise; wind.loop = true; band.type = 'bandpass'; band.Q.value = 1.4; band.frequency.value = 400;
+    tone.type = 'sawtooth'; tone.frequency.value = hz((chord?.root ?? 36) + 24); soft.type = 'lowpass'; soft.frequency.value = 700; hum.gain.value = 0.25;
+    out.gain.value = 0; wind.connect(band).connect(out); tone.connect(soft).connect(hum).connect(out); out.connect(this.master); out.connect(this.wet);
+    wind.start(t); tone.start(t);
+    this.rise = { start: this.step, before, root: (chord?.root ?? 36) + 24, wind, band, tone, soft, out, dropAt: null };
+  }
+  // Returns true if a drop is coming. A very short build is simply called off.
+  release() {
+    const r = this.rise; if (!r || r.dropAt !== null) return false;
+    if (this.step - r.start < 4) { this.endRise(this.ctx.currentTime); if (!r.before) this.setBeat(false); return false; }
+    const grid = this.looping ? 16 : 4; // loops keep their bars, so the drop waits for the next one
+    r.dropAt = this.downbeat + Math.ceil((this.step + 2 - this.downbeat) / grid) * grid;
+    return true;
+  }
+  tension() { return this.rise ? Math.min(1, Math.max(0, (this.position() - this.rise.start) / 32)) : 0; }
+  hush(t) { const r = this.rise; if (r.quiet) return; r.quiet = true; r.out.gain.setTargetAtTime(0, t, 0.008); r.wind.stop(t + 0.1); r.tone.stop(t + 0.1); setTimeout(() => r.out.disconnect(), 1500); }
+  endRise(t) {
+    if (!this.rise) return;
+    this.hush(t); this.rise = null;
+    this.gate.gain.setTargetAtTime(1, t, 0.003); this.sweep.frequency.setTargetAtTime(20, t, 0.004);
+  }
+  playRise(step, t) {
+    const r = this.rise, u = Math.min(1, (step - r.start) / 32), beat = (step - this.downbeat) % 4 === 0, gap = 15 / this.tempo;
+    if (r.dropAt !== null && step >= r.dropAt - 2) { this.hush(t); this.gate.gain.setTargetAtTime(0, t, 0.008); return; }
+    r.out.gain.setTargetAtTime(0.03 + 0.2 * u * u, t, gap);
+    r.band.frequency.setTargetAtTime(400 * 18 ** u, t, gap); r.soft.frequency.setTargetAtTime(700 * 8 ** u, t, gap);
+    r.tone.frequency.setTargetAtTime(hz(r.root + 24 * u), t, gap);
+    this.sweep.frequency.setTargetAtTime(20 * 35 ** u, t, gap);
+    if (beat && u < 0.5) this.kick(t, 170, 47, 0.75, 0.1);
+    const every = u < 0.25 ? 4 : u < 0.5 ? 2 : 1; // the roll doubles its speed as it goes
+    if ((step - this.downbeat) % every === 0) this.roll(t, u);
+    if (u >= 0.8) this.roll(t + gap / 2, u);
+  }
+  roll(t, u) {
+    this.events.push({ t, type: 'roll' });
+    this.hit(t, 1500 + 1500 * u, 0.12 + 0.2 * u, 0.035);
+    const o = this.ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = 180 + 220 * u;
+    o.connect(this.shot(t, 0.1 + 0.12 * u, 0.03, 0.2)); o.start(t); o.stop(t + 0.2);
+  }
+  land(step, t) {
+    this.endRise(t); this.downbeat = step; this.hot = step + 128;
+    this.events.push({ t, type: 'drop' }); this.duck(t, 0.3, 0.08);
+    const c = this.ctx, late = t + 0.09, o = c.createOscillator(), swell = c.createGain(); // the boom blooms just behind the kick
+    o.frequency.setValueAtTime(80, late); o.frequency.exponentialRampToValueAtTime(32, late + 0.5);
+    swell.gain.setValueAtTime(0, late); swell.gain.linearRampToValueAtTime(1, late + 0.05);
+    o.connect(swell).connect(this.shot(late, 0.4, 0.4, 2)); o.start(late); o.stop(late + 2);
+    const n = c.createBufferSource(), f = c.createBiquadFilter(), g = this.shot(t, 0.17, 0.5, 2.5);
+    n.buffer = this.noise; n.loop = true; f.type = 'highpass'; f.frequency.value = 4500; n.connect(f).connect(g); g.connect(this.wet); n.start(t); n.stop(t + 2.5);
+  }
 
   // One clock drives the drums and the loops. It runs while either needs it.
   run() {
     const need = this.beat || this.looping;
     if (!need) { clearInterval(this.timer); this.timer = null; return; }
     if (this.timer) return;
-    this.step = 0; this.next = this.ctx.currentTime + 0.05;
+    this.step = 0; this.downbeat = 0; this.hot = -1; this.next = this.ctx.currentTime + 0.05;
     this.timer = setInterval(() => {
       const now = this.ctx.currentTime;
       if (this.next < now - 0.2) this.next = now + 0.05; // after a stall, carry on from here
       while (this.next < now + 0.12) {
         this.onStep?.(this.step, this.next);
-        if (this.beat) this.playStep(this.step % 16, this.next, Math.floor(this.step / 16));
+        if (this.rise?.dropAt === this.step) this.land(this.step, this.next);
+        const at = this.step - this.downbeat;
+        if (this.rise) this.playRise(this.step, this.next);
+        else if (this.beat) this.playStep(((at % 16) + 16) % 16, this.next, Math.floor(at / 16), this.step < this.hot);
         this.step++; this.next += 15 / this.tempo;
       }
     }, 25);
@@ -105,11 +168,11 @@ export class Synth {
   duck(t, depth, recover) {
     this.bus.gain.setTargetAtTime(depth, t, 0.004); this.bus.gain.setTargetAtTime(1, t + 0.05, recover);
   }
-  playTechno(s, t) {
+  playTechno(s, t, hot) {
     const beat = 60 / this.tempo;
     if (s % 4 === 0) { this.kick(t, 190, 47, 0.95, 0.12); this.duck(t, 0.25, beat * 0.22); }
     if (s === 4 || s === 12) this.clap(t);
-    if (s % 4 === 2) this.hit(t, 7500, 0.2, 0.06);
+    if (s % 4 === 2) this.hit(t, 7500, hot ? 0.3 : 0.2, hot ? 0.1 : 0.06);
     else this.hit(t, 9500, s % 2 ? 0.05 : 0.08, 0.015);
     const chord = this.live.chord ?? this.loopChord() ?? this.tonic();
     if (chord && !this.bassTaken() && s % 4 >= 2) {
@@ -117,7 +180,7 @@ export class Synth {
       v.release(v.acid([chord.root + up], t, 0.3, s % 8 === 3 ? 0.5 : 0.2), t + beat * 0.2, 0.02);
     }
   }
-  playDubstep(s, t, bar) {
+  playDubstep(s, t, bar, hot) {
     const beat = 60 / this.tempo;
     if (s === 0 || (s === 6 && bar % 2) || (s === 10 && !(bar % 2))) { this.kick(t, 210, 42, 1, 0.15); this.duck(t, 0.35, beat * 0.25); }
     if (s === 8) { this.snare(t); this.duck(t, 0.45, beat * 0.25); }
@@ -126,7 +189,7 @@ export class Synth {
     const chord = this.live.chord ?? this.loopChord() ?? this.tonic();
     if (chord && !this.bassTaken() && s % 4 === 0) { // a different wobble speed on each beat, over two bars
       const v = this.robot ??= new Voice(this, 0.8), speed = [0.3, 0.3, 0.5, 0.9, 0.1, 0.5, 0.7, 0.9][s / 4 + (bar % 2) * 4];
-      v.release(v.wobble([chord.root], t, 0.34, speed), t + beat * 0.94, 0.012);
+      v.release(v.wobble(hot ? [chord.root, chord.root + 12] : [chord.root], t, hot ? 0.4 : 0.34, speed), t + beat * 0.94, 0.012);
     }
   }
   snare(t) {
@@ -137,11 +200,12 @@ export class Synth {
   }
   clap(t) { for (const d of [0, 0.011, 0.023]) this.hit(t + d, 1300, d < 0.02 ? 0.16 : 0.3, d < 0.02 ? 0.005 : 0.055); }
 
-  playStep(s, t, bar) {
-    if (this.style === 'techno') return this.playTechno(s, t);
-    if (this.style === 'dubstep') return this.playDubstep(s, t, bar);
+  playStep(s, t, bar, hot) {
+    if (this.style === 'techno') return this.playTechno(s, t, hot);
+    if (this.style === 'dubstep') return this.playDubstep(s, t, bar, hot);
     const chord = this.live.chord ?? this.loopChord();
-    if ([0, 7, 8].includes(s)) this.kick(t);
+    if (hot && s % 4 === 0) { this.kick(t, 180, 46, 0.95, 0.12); this.duck(t, 0.4, 15 / this.tempo); }
+    else if ([0, 7, 8].includes(s)) this.kick(t);
     if (s === 4 || s === 12) this.hit(t, 1800, 0.35, 0.05);
     if (s % 2 === 0) this.hit(t, 8000, s % 4 ? 0.16 : 0.09, 0.018);
     if (chord && !this.bassTaken() && [0, 3, 6, 10, 14].includes(s)) this.bass(t, chord.root);

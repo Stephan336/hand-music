@@ -30,8 +30,11 @@ const STEPS = [
   { side: 'right', title: 'Play a melody', text: 'Keep pinching and move your hand up and down.',
     show: t => ({ right: pose(OPEN, 1), lift: wave(t) - 0.5 }),
     check: (st, m) => { if (st.playing) m.seen.add(st.note); return m.seen.size ? (Math.max(...m.seen) - Math.min(...m.seen)) / 4 : 0; } },
-  { side: 'both', title: 'Start the drums', text: 'Hold up both fists, one on each side. The same move stops them.',
-    show: () => ({ left: FIST, right: FIST }), check: (st, m) => st.toggleBeat ? 1 : m.holding(st.left?.fist && st.right?.fist, 750) * 0.95 },
+  { side: 'both', title: 'Start the drums', text: 'Cross your wrists in front of you to make an X. The same move stops them.',
+    show: t => ({ left: pose(OPEN), right: pose(OPEN), spread: 1 - 1.9 * wave(t) }), check: (st, m) => st.toggleBeat ? 1 : 0 },
+  { side: 'both', title: 'Build up and drop', text: 'Clench both fists and hold while the tension builds. Then throw your hands open.',
+    show: t => t % 3.2 < 2.2 ? { left: FIST, right: FIST } : { left: pose(OPEN), right: pose(OPEN), lift: 0.6 },
+    check: (st, m) => st.drop ? 1 : m.holding(st.building, 2500) * 0.9 },
   { side: 'right', title: 'Switch instrument', text: 'Hold a peace sign on the right side, then move it up or down to choose.',
     show: t => ({ right: pose(count(2)), lift: wave(t) - 0.5 }), check: (st, m) => { if (st.pick !== null) m.seen.add(st.pick); return m.seen.size / 2; } },
   { side: 'both', title: 'Go on stage', text: 'Open both hands and raise them high. Do it again later to change the camera angle.',
@@ -106,7 +109,7 @@ export class Tutorial {
     for (const [side, color] of [['left', CHORD], ['right', LEAD]]) {
       const hand = scene[side];
       if (!hand) continue;
-      const cx = two ? w * (side === 'left' ? 0.27 : 0.73) : w / 2, cy = h * 0.5 + size * 0.95 - (scene.lift ?? 0) * 22;
+      const cx = two ? w * (0.5 + (side === 'left' ? -0.23 : 0.23) * (scene.spread ?? 1)) : w / 2, cy = h * 0.5 + size * 0.95 - (scene.lift ?? 0) * 22;
       const at = ([x, y]) => [cx + (side === 'left' ? -x : x) * size, cy + y * size]; // thumbs point inward
       g.strokeStyle = color; g.lineWidth = two ? 3 : 4; g.lineCap = 'round'; g.beginPath();
       for (const [a, b] of this.bones) { g.moveTo(...at(hand[a])); g.lineTo(...at(hand[b])); }
